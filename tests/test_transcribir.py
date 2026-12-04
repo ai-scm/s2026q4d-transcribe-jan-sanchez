@@ -45,6 +45,34 @@ class TranscribirTests(unittest.TestCase):
 
         self.check_failed_publication(concurrent_write, force=False, expected_error="se creó durante")
 
+    def test_reinicia_en_cpu_si_vulkan_falla_despues_de_escribir(self):
+        args = SimpleNamespace(model=transcribir.DEFAULT_MODEL, device="auto",
+                               compute_type=None, cpu_threads=4)
+        output = StringIO()
+        vulkan = Mock()
+
+        def write(source, file, model, options):
+            if model is vulkan:
+                file.write("resultado parcial de Vulkan")
+                raise transcribir.VulkanError("GPU desconectada")
+            file.write("resultado de CPU")
+            return 1
+
+        with (patch.object(transcribir.shutil, "which", return_value="/bin/transcribir-vulkan"),
+              patch.object(transcribir, "open_vulkan_model", return_value=nullcontext(vulkan)),
+              patch.object(Path, "is_file", return_value=True),
+              patch.object(transcribir, "disable_telemetry_events"),
+              patch.object(transcribir, "WhisperModel") as whisper,
+              patch.object(transcribir, "write_subtitles", side_effect=write),
+              patch("sys.stderr", new_callable=StringIO) as stderr):
+            count = transcribir.infer_subtitles(Path("audio.mp4"), output, args)
+
+        self.assertEqual(count, 1)
+        self.assertEqual(output.getvalue(), "resultado de CPU")
+        self.assertEqual(whisper.call_args.kwargs["device"], "cpu")
+        self.assertEqual(whisper.call_args.kwargs["compute_type"], "int8")
+        self.assertIn("Se reintentará en CPU", stderr.getvalue())
+
     def check_failed_publication(self, write, force, expected_error):
         with TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -59,11 +87,8 @@ class TranscribirTests(unittest.TestCase):
                 (model / name).touch()
             args = SimpleNamespace(input=source, model=model, force=force,
                                    device="cpu", compute_type="int8", cpu_threads=4)
-            modules = {
-                "faster_whisper": SimpleNamespace(WhisperModel=Mock()),
-                "onnxruntime": SimpleNamespace(disable_telemetry_events=Mock()),
-            }
-            with (patch.dict("sys.modules", modules),
+            with (patch.object(transcribir, "WhisperModel"),
+                  patch.object(transcribir, "disable_telemetry_events"),
                   patch.object(transcribir, "write_subtitles", side_effect=write),
                   self.assertRaisesRegex(ValueError, expected_error)):
                 transcribir.transcribe(args)

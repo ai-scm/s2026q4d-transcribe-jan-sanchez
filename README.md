@@ -13,7 +13,8 @@ Queremos subtitular reuniones, videos o grabaciones largas sin subirlos a un pro
 | Archivo o carpeta | Qué contiene |
 | --- | --- |
 | [`src/transcribir.py`](src/transcribir.py) | Código fuente de la CLI. El contenedor lo instala como `transcribir`. |
-| [`Dockerfile`](Dockerfile) | Imagen de CPU por defecto y variante opcional para GPU NVIDIA. |
+| [`Dockerfile`](Dockerfile) | Imagen de CPU y variantes opcionales para Radeon (Vulkan) y NVIDIA (CUDA). |
+| [`transcribir-local`](transcribir-local) | Ejecuta la imagen Vulkan en Linux y expone los dispositivos Radeon detectados. |
 | [`requirements.txt`](requirements.txt) | Versiones de las principales dependencias de Python. |
 | [`tests/`](tests/) | Preparación de muestras, validación con la CLI real y pruebas unitarias. |
 | [`resultados/`](resultados/) | Subtítulos de ejemplo de las pruebas con medios de distintas duraciones. |
@@ -67,8 +68,8 @@ Una opción de comando tiene precedencia sobre su variable de entorno. Es posibl
 | --- | --- | --- |
 | `--language` | `TRANSCRIBE_LANGUAGE` | `es`. Usa, por ejemplo, `en` para un archivo en inglés. El texto queda en el idioma hablado. |
 | `--model` | `TRANSCRIBE_MODEL` | `/opt/models/small`. Ruta de un modelo **local** CTranslate2; se puede montar un directorio adicional en solo lectura. |
-| `--device` | `TRANSCRIBE_DEVICE` | `cpu` en la imagen normal; `cuda` en la imagen GPU. |
-| `--compute-type` | `TRANSCRIBE_COMPUTE_TYPE` | `int8` en CPU y `float16` en CUDA. Depende del hardware y de lo que soporte CTranslate2. |
+| `--device` | `TRANSCRIBE_DEVICE` | `auto`: Vulkan si está disponible, CPU en caso contrario. `cpu` fuerza CPU. La imagen NVIDIA usa `cuda`. |
+| `--compute-type` | `TRANSCRIBE_COMPUTE_TYPE` | `int8` en CPU y `float16` en CUDA. Una precisión explícita selecciona CTranslate2 en modo `auto`. |
 | `--chunk-seconds` | `TRANSCRIBE_CHUNK_SECONDS` | `60`, con rango de 15 a 120. Límite de audio por bloque de inferencia externa. |
 | `--cpu-threads` | `TRANSCRIBE_CPU_THREADS` | `4` hilos de inferencia por ejecución. |
 | `--beam-size` | `TRANSCRIBE_BEAM_SIZE` | `3` hipótesis durante la búsqueda. `1` suele reducir el tiempo de decodificación. |
@@ -81,6 +82,27 @@ docker exec transcripcion transcribir --language en --chunk-seconds 45 \
 ```
 
 Para reemplazar el modelo, monta su directorio en el contenedor y pasa su ruta a `--model`. Usa un modelo convertido para CTranslate2 con sus archivos de vocabulario, `config.json`, `model.bin` y `tokenizer.json`. Para otros idiomas, elige un modelo multilingüe.
+
+### GPU AMD Radeon con Vulkan (opcional, Linux)
+
+En el Lenovo ThinkPad E16 Gen 1 con Ryzen 5 7530U, la variante `vulkan` usa
+Mesa RADV y Whisper Small en formato GGML mediante `whisper.cpp`. El script
+detecta los dispositivos Radeon del host y los comparte con Docker. Si
+Whisper no puede iniciar Vulkan o falla durante la inferencia, el comando
+reinicia la transcripción en CPU con Faster Whisper `int8`. El modo
+automático no usa CUDA. La terminal indica el motor elegido.
+
+```bash
+docker build --target vulkan -t transcribe-local:vulkan .
+./transcribir-local media/cuidemos-el-planeta.mp4
+# Para forzar CPU y regenerar el subtítulo:
+./transcribir-local media/cuidemos-el-planeta.mp4 --device cpu --force
+```
+
+El MP4 debe existir en el host y el `.sub` se guarda junto a él. La imagen
+descarga ambos modelos durante la construcción y funciona sin conexión.
+Si indicas un directorio de modelo CTranslate2 distinto del predeterminado,
+el modo `auto` usa ese modelo en CPU.
 
 ### GPU NVIDIA (opcional)
 
@@ -95,7 +117,7 @@ docker run -d --name transcripcion-gpu --network none --gpus all \
 docker exec transcripcion-gpu transcribir /media/entrevista.mp4
 ```
 
-Esta variante incorpora las bibliotecas CUDA 12 y cuDNN 9. El dispositivo `cuda` de CTranslate2 requiere NVIDIA; una GPU AMD o Intel no es un sustituto para esta ruta.
+Esta variante incorpora las bibliotecas CUDA 12 y cuDNN 9. El dispositivo `cuda` de CTranslate2 requiere NVIDIA.
 
 ## Formato de salida
 
@@ -116,7 +138,7 @@ flowchart LR
     A["Host: pelicula.mp4"] -->|"Montaje /media"| B["CLI transcribir"]
     B --> C["FFmpeg: primera pista de audio"]
     C -->|"Tubería PCM mono a 16 kHz"| D["Python y NumPy: un bloque"]
-    D --> E["Silero VAD + Faster Whisper / CTranslate2"]
+    D --> E["Silero VAD + Faster Whisper o whisper.cpp"]
     E -->|"Texto, inicio, fin"| F["Tiempos globales + SubRip"]
     F --> G["Archivo temporal junto al medio"]
     G -->|"Publicación al terminar"| H["Host: pelicula.sub"]
