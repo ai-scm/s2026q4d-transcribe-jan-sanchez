@@ -1,4 +1,7 @@
 faster-whisper==1.2.1
+# Compatible con faster-whisper 1.2.1; PyAV 19 quitó metadata_errors y PyAV 14
+# fuerza compilación desde fuentes en esta imagen. PyAV 18 publica wheel manylinux.
+av==18.0.0
 ctranslate2==4.6.0
 huggingface-hub==2.5.0
 numpy==2.5.5

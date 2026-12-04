@@ -18,9 +18,14 @@ static void log_message(ggml_log_level level, const char *message, void *data) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 6) {
+    if (argc != 7) {
         return 2;
     }
+    const float max_audio_seconds = std::strtof(argv[6], nullptr);
+    if (max_audio_seconds <= 0 || max_audio_seconds > 1200) {
+        return 2;
+    }
+    const uint32_t max_samples = static_cast<uint32_t>(max_audio_seconds * WHISPER_SAMPLE_RATE);
 
     bool gpu_failed = false;
     whisper_log_set(log_message, &gpu_failed);
@@ -56,7 +61,7 @@ int main(int argc, char **argv) {
     std::vector<float> audio;
     uint32_t samples;
     while (std::fread(&samples, sizeof(samples), 1, stdin) == 1) {
-        if (samples == 0 || samples > 600 * WHISPER_SAMPLE_RATE) {
+        if (samples == 0 || samples > max_samples) {
             return 2;
         }
         audio.resize(samples);

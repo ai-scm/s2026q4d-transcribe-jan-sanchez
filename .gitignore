@@ -1,4 +1,7 @@
 __pycache__/
-/media/
-/mp_3/
-/mp_4/
+*.mp3
+*.mp4
+*.webm
+.env
+.vscode
+*.tmp

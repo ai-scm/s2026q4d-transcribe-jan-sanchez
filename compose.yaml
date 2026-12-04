@@ -1,0 +1,43 @@
+name: transcribe-local
+
+x-runtime: &runtime
+  init: true
+  user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+  network_mode: none
+  stdin_open: true
+  tty: true
+  volumes:
+    - ./media:/media
+    - ./tests:/tests:ro
+  command: ["sleep", "infinity"]
+
+services:
+  transcriber:
+    <<: *runtime
+    image: transcribe-local:cpu
+    build:
+      context: .
+      target: cpu
+
+  transcriber-vulkan:
+    <<: *runtime
+    profiles: ["vulkan"]
+    image: transcribe-local:vulkan
+    build:
+      context: .
+      target: vulkan
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID:-44}"
+
+  transcriber-gpu:
+    <<: *runtime
+    profiles: ["nvidia"]
+    image: transcribe-local:gpu
+    build:
+      context: .
+      target: gpu
+    gpus: all
+    environment:
+      TRANSCRIBE_DEVICE: cuda

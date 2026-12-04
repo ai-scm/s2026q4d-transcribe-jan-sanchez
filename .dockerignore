@@ -3,6 +3,8 @@
 !requirements.txt
 !src/
 !src/transcribir.py
+!src/transcriber/
+!src/transcriber/**
 !src/whisper-vulkan/
 !src/whisper-vulkan/CMakeLists.txt
 !src/whisper-vulkan/main.cpp

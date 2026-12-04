@@ -36,9 +36,12 @@ RUN HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_downloa
 
 ENV HF_HUB_OFFLINE=1 \
     HF_HUB_DISABLE_TELEMETRY=1 \
-    TRANSCRIBE_MODEL=/opt/models/small
+    TRANSCRIBE_MODEL=/opt/models/small \
+    PYTHONPATH=/opt/transcribe/src
 
 WORKDIR /media
+COPY src/transcriber/ /opt/transcribe/src/transcriber/
+COPY --chmod=755 src/transcribir.py /usr/local/bin/transcribir
 CMD ["sleep", "infinity"]
 
 FROM runtime AS gpu
@@ -53,7 +56,6 @@ RUN pip install --no-cache-dir \
         > /etc/ld.so.conf.d/whisper-cuda.conf \
     && ldconfig
 ENV TRANSCRIBE_DEVICE=cuda
-COPY --chmod=755 src/transcribir.py /usr/local/bin/transcribir
 
 FROM runtime AS vulkan
 RUN echo 'deb http://deb.debian.org/debian bookworm-backports main' > /etc/apt/sources.list.d/backports.list \
@@ -69,9 +71,8 @@ RUN HF_HUB_OFFLINE=0 HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import
     hf_hub_download('ggml-org/whisper-vad', 'ggml-silero-v5.1.2.bin', \
         revision='9ffd54a1e1ee413ddf265af9913beaf518d1639b', local_dir='/opt/models/vulkan')"
 ENV VK_DRIVER_FILES=/etc/vulkan/radeon.json \
-    MESA_SHADER_CACHE_DIR=/tmp
+    MESA_SHADER_CACHE_DIR=/tmp \
+    TRANSCRIBE_DEVICE=auto
 COPY --from=vulkan-builder /build/out/transcribir-vulkan /usr/local/bin/transcribir-vulkan
-COPY --chmod=755 src/transcribir.py /usr/local/bin/transcribir
 
 FROM runtime AS cpu
-COPY --chmod=755 src/transcribir.py /usr/local/bin/transcribir
